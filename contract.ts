@@ -11,11 +11,18 @@ export const projectOptions = repoConfig.omit({ root: true, expectedUrl: true })
 export type ProjectOptions = z.infer<typeof projectOptions>;
 const projectId = z.string().min(1);
 const projectLabel = z.object({ id: projectId, name: z.string() });
-const savedProject = z.object({ id: projectId, enabled: z.boolean(), revision: z.string(), options: projectOptions });
+const savedProject = z.object({
+  id: projectId,
+  enabled: z.boolean(),
+  revision: z.string(),
+  options: projectOptions,
+});
 export type SavedProject = z.infer<typeof savedProject>;
 
 export const versionInfo = z.object({
-  installed: z.string(), latest: z.string().nullable(), updateAvailable: z.boolean().nullable(),
+  installed: z.string(),
+  latest: z.string().nullable(),
+  updateAvailable: z.boolean().nullable(),
 });
 
 const generation = z.number().int().nonnegative();
@@ -26,29 +33,49 @@ export const dashboardContract = defineRpcContract({
     input: z.object({ projectId }).nullable(),
     output: dashboardSnapshot.extend({ projectName: z.string(), revision: z.string() }).nullable(),
   },
-  refreshGolden: { input: z.object({ projectId, revision: z.string(), generation }), output: refreshResult },
+  refreshGolden: {
+    input: z.object({ projectId, revision: z.string(), generation }),
+    output: refreshResult,
+  },
   diagnostics: {
     input: z.object({ projectId, draft: projectOptions.optional() }),
     output: diagnostics.extend({ previewNote: z.string().nullable() }),
   },
   diskUsage: { input: z.object({ projectId }), output: diskReport },
   processes: { input: z.object({ projectId, clone: z.string().min(1) }), output: processes },
-  machines: { input: z.null(), output: z.array(z.object({
-    hostId: z.string(), name: z.string(), connected: z.boolean(), executables: z.array(optionalHostPath),
-  })) },
+  machines: {
+    input: z.null(),
+    output: z.array(
+      z.object({
+        hostId: z.string(),
+        name: z.string(),
+        connected: z.boolean(),
+        executables: z.array(optionalHostPath),
+      }),
+    ),
+  },
   version: { input: z.union([machineCli, z.object({ projectId })]), output: versionInfo },
   dashboardProjects: { input: z.null(), output: z.array(projectLabel) },
   projectSettings: {
     input: z.null(),
     output: z.object({
-      projects: z.array(projectLabel.extend({
-        sources: z.array(z.object({ hostId: z.string(), path: z.string(), isDefault: z.boolean() })),
-      })),
+      projects: z.array(
+        projectLabel.extend({
+          sources: z.array(
+            z.object({ hostId: z.string(), path: z.string(), isDefault: z.boolean() }),
+          ),
+        }),
+      ),
       profiles: z.array(savedProject),
     }),
   },
   saveProject: {
-    input: z.object({ projectId, revision: z.string().nullable(), options: projectOptions, acknowledgedInstallScripts: z.literal(true).optional() }),
+    input: z.object({
+      projectId,
+      revision: z.string().nullable(),
+      options: projectOptions,
+      acknowledgedInstallScripts: z.literal(true).optional(),
+    }),
     output: z.null(),
   },
   disableProject: {
@@ -84,7 +111,9 @@ export const contract = defineRpcContract({
       pathKey: z.string().min(1),
       path: z.string().nullable(),
       resource: ownership.nullable(),
-      checkouts: z.array(z.object({ projectId, root: location.shape.root, executable: optionalHostPath })),
+      checkouts: z.array(
+        z.object({ projectId, root: location.shape.root, executable: optionalHostPath }),
+      ),
     }),
     output: z.object({ removed: z.boolean() }),
   },

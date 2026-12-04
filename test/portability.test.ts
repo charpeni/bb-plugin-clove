@@ -84,7 +84,13 @@ console.log(JSON.stringify(result));
   const signal = new AbortController().signal;
   const wt = new CloveWorktrees(config);
   const data = join(dir, "host-data");
-  const launch = { pathKey: "key", threadId: "thread", projectId: "project", branch: "topic/demo", restore: false };
+  const launch = {
+    pathKey: "key",
+    threadId: "thread",
+    projectId: "project",
+    branch: "topic/demo",
+    restore: false,
+  };
   return { dir, root, pool, git, tip, config, signal, wt, data, launch };
 }
 
@@ -111,7 +117,11 @@ test("a relocated executable cleans up a legacy launch and restore retains its u
   const newConfig = { ...config, executable: join(dir, "new-clove") };
   await rename(config.executable, newConfig.executable);
   // Simulate a pre-upgrade receipt, which has no persisted project or thread ID.
-  const receiptFile = join(data, "clove-ownership", createHash("sha256").update(launch.pathKey).digest("hex") + ".json");
+  const receiptFile = join(
+    data,
+    "clove-ownership",
+    createHash("sha256").update(launch.pathKey).digest("hex") + ".json",
+  );
   const receipt = JSON.parse(await readFile(receiptFile, "utf8"));
   delete receipt.projectId;
   delete receipt.threadId;
@@ -125,10 +135,18 @@ test("a relocated executable cleans up a legacy launch and restore retains its u
   assert.equal(removed.removed, true);
   assert.equal(git(root, "rev-parse", launch.branch), userCommit);
   const upgraded = new CloveWorktrees(newConfig);
-  const restored = await upgraded.create(data, { ...launch, pathKey: "restored", restore: true }, newConfig, signal);
+  const restored = await upgraded.create(
+    data,
+    { ...launch, pathKey: "restored", restore: true },
+    newConfig,
+    signal,
+  );
   assert.equal(git(restored.clone.path, "rev-parse", "HEAD"), userCommit);
-  await CloveWorktrees.remove(data, { pathKey: "restored", path: restored.clone.path, resource: restored.clone }, signal);
-
+  await CloveWorktrees.remove(
+    data,
+    { pathKey: "restored", path: restored.clone.path, resource: restored.clone },
+    signal,
+  );
 });
 
 test("a fresh launch key recovers only the verified branch of the same failed thread", async (t) => {
@@ -150,7 +168,10 @@ test("a fresh launch key recovers only the verified branch of the same failed th
   await CloveWorktrees.remove(data, removal, signal);
   await rm(join(dir, "fail-setup"));
   const next = { ...retry, pathKey: "new-attempt" };
-  await assert.rejects(wt.create(data, { ...next, threadId: "other" }, setup, signal), /already exists/);
+  await assert.rejects(
+    wt.create(data, { ...next, threadId: "other" }, setup, signal),
+    /already exists/,
+  );
   git(root, "branch", "-f", retry.branch, tip);
   await assert.rejects(wt.create(data, next, setup, signal), /already exists/);
   git(root, "branch", "-f", retry.branch, savedCommit);

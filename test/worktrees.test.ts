@@ -106,7 +106,11 @@ test("creates once, reconciles a retry and removes only the corresponding clean,
       }
       case "ps":
         assert.equal(args[0], "--");
-        return JSON.stringify(busy ? { [args[1]!]: [{ pid: 123, command: "node", ports: [4242], args: "private" }] } : {});
+        return JSON.stringify(
+          busy
+            ? { [args[1]!]: [{ pid: 123, command: "node", ports: [4242], args: "private" }] }
+            : {},
+        );
       case "rm":
         assert.ok(args.includes("--keep-branch") && !args.includes("--force"));
         clones.delete(args.at(-1)!);
@@ -217,14 +221,35 @@ test("setup diagnostics show checks and script phases, omitting environment and 
     assert.equal(cmd, "clove");
     commands.push(argv.join(" "));
     switch (argv[1]) {
-      case "doctor": return JSON.stringify([{ name: "mount", level: "fail", detail: "Mount failed", fix: "Check the pool" }]);
-      case "config": return JSON.stringify({ base: "origin/main", copy: null, env: { TOKEN: "sensitive" },
-        steps: [{ name: "deps", warm: "npm ci", setup: "npm install", watch: ["package-lock.json"], env: { TOKEN: "sensitive" } }] });
-      case "status": throw new Error("sensitive config text");
-      default: throw new Error("unexpected command");
+      case "doctor":
+        return JSON.stringify([
+          { name: "mount", level: "fail", detail: "Mount failed", fix: "Check the pool" },
+        ]);
+      case "config":
+        return JSON.stringify({
+          base: "origin/main",
+          copy: null,
+          env: { TOKEN: "sensitive" },
+          steps: [
+            {
+              name: "deps",
+              warm: "npm ci",
+              setup: "npm install",
+              watch: ["package-lock.json"],
+              env: { TOKEN: "sensitive" },
+            },
+          ],
+        });
+      case "status":
+        throw new Error("sensitive config text");
+      default:
+        throw new Error("unexpected command");
     }
   };
-  const result = await new CloveWorktrees(cfg, runner).diagnostics(cfg, new AbortController().signal);
+  const result = await new CloveWorktrees(cfg, runner).diagnostics(
+    cfg,
+    new AbortController().signal,
+  );
   assert.deepEqual(commands.sort(), ["--json config", "--json doctor", "--json status"]);
   assert.equal(result.checks?.[0]?.level, "fail");
   assert.equal(result.image, null);
@@ -244,12 +269,21 @@ test("disk usage distinguishes older CLIs, estimates, zero bytes and missing att
     return JSON.stringify(output);
   });
   for (const split of ["approximate", "exact", "unknown"]) {
-    const usage = { split, root: cfg.root, total_bytes: 300,
-      items: [{ kind: "clone", name: "topic", bytes: 100, freed_bytes: 0 }, { kind: "shared", name: "shared", bytes: 200, freed_bytes: null }] };
+    const usage = {
+      split,
+      root: cfg.root,
+      total_bytes: 300,
+      items: [
+        { kind: "clone", name: "topic", bytes: 100, freed_bytes: 0 },
+        { kind: "shared", name: "shared", bytes: 200, freed_bytes: null },
+      ],
+    };
     output = usage;
     assert.deepEqual(await host.diskUsage(signal), { supported: true, usage });
   }
-  output = Object.assign(new Error("CLI failed"), { stderr: "error: unrecognized subcommand 'du'" });
+  output = Object.assign(new Error("CLI failed"), {
+    stderr: "error: unrecognized subcommand 'du'",
+  });
   assert.deepEqual(await host.diskUsage(signal), { supported: false });
   output = Object.assign(new Error("CLI failed"), { stderr: "pool unavailable" });
   await assert.rejects(host.diskUsage(signal), /Couldn’t measure/);
@@ -263,12 +297,17 @@ test("process diagnostics scope lookup to the listed clone and omit command-line
   const calls: string[][] = [];
   const host = new CloveWorktrees(cfg, async (_cmd, args) => {
     calls.push(args);
-    if (args[1] === "list") return JSON.stringify([{ name: "topic", path: "/clones/topic", branch: "topic" }]);
-    return JSON.stringify({ topic: [{ pid: 9, command: "node", ports: [3000], args: "private", env: "private" }] });
+    if (args[1] === "list")
+      return JSON.stringify([{ name: "topic", path: "/clones/topic", branch: "topic" }]);
+    return JSON.stringify({
+      topic: [{ pid: 9, command: "node", ports: [3000], args: "private", env: "private" }],
+    });
   });
   await assert.rejects(host.processes("other", signal), /no longer listed/);
   assert.equal(calls.length, 1);
-  assert.deepEqual(await host.processes("topic", signal), [{ command: "node", pid: 9, ports: [3000] }]);
+  assert.deepEqual(await host.processes("topic", signal), [
+    { command: "node", pid: 9, ports: [3000] },
+  ]);
   assert.deepEqual(calls.at(-1), ["--json", "ps", "--", "topic"]);
 });
 
@@ -284,79 +323,137 @@ test("version checks report installed Clove through offline, current and update-
     if (check instanceof Error) throw check;
     return JSON.stringify(check);
   };
-  for (const [latest, available] of [[installed, false], ["0.1.47", true]] as const) {
+  for (const [latest, available] of [
+    [installed, false],
+    ["0.1.47", true],
+  ] as const) {
     check = { current: installed, latest: { version: latest }, available, error: null };
-    assert.deepEqual(await CloveWorktrees.version("", signal, runner), { installed, latest, updateAvailable: available });
+    assert.deepEqual(await CloveWorktrees.version("", signal, runner), {
+      installed,
+      latest,
+      updateAvailable: available,
+    });
   }
-  for (check of [new Error("unsupported command"), { current: installed, latest: null, available: false },
-    { current: installed, latest: { version: installed }, available: false, error: "offline" }]) {
-    assert.deepEqual(await CloveWorktrees.version("", signal, runner), { installed, latest: null, updateAvailable: null });
+  for (check of [
+    new Error("unsupported command"),
+    { current: installed, latest: null, available: false },
+    { current: installed, latest: { version: installed }, available: false, error: "offline" },
+  ]) {
+    assert.deepEqual(await CloveWorktrees.version("", signal, runner), {
+      installed,
+      latest: null,
+      updateAvailable: null,
+    });
   }
 });
 
-test("cancelling an active allocation lets it finish, serializes its cleanup, and leaves other checkouts available", { timeout: 5000 }, async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "clove-cancel-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const first = config(join(dir, "first"));
-  const second = config(join(dir, "second"));
-  const controller = new AbortController();
-  let start!: () => void;
-  let finish!: () => void;
-  const started = new Promise<void>((resolve) => { start = resolve; });
-  const release = new Promise<void>((resolve) => { finish = resolve; });
-  const clones = new Map<string, { id: string; name: string; path: string; branch: string }>();
-  const runner: Runner = async (cmd, args, cwd, signal) => {
-    if (cmd === "git") {
-      if (args.includes("--show-toplevel")) return cwd;
-      if (args.includes("get-url")) return first.expectedUrl;
-      if (args.includes("symbolic-ref")) return "main";
-      return "";
-    }
-    switch (args[1]) {
-      case "status": return JSON.stringify({ root: cwd, base: "upstream/main", backend: "test", golden: {}, copy: [], clone_root: cwd + "-pool" });
-      case "list": return JSON.stringify(clones.has(cwd) ? [clones.get(cwd)] : []);
-      case "new": {
-        assert.equal(signal, undefined);
-        if (cwd === first.root) { start(); await release; }
-        const name = args[args.indexOf("--name") + 1]!;
-        const clone = { id: name, name, path: join(cwd + "-pool", name), branch: args.at(-1)! };
-        clones.set(cwd, clone);
-        return JSON.stringify(clone);
+test(
+  "cancelling an active allocation lets it finish, serializes its cleanup, and leaves other checkouts available",
+  { timeout: 5000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "clove-cancel-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const first = config(join(dir, "first"));
+    const second = config(join(dir, "second"));
+    const controller = new AbortController();
+    let start!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const clones = new Map<string, { id: string; name: string; path: string; branch: string }>();
+    const runner: Runner = async (cmd, args, cwd, signal) => {
+      if (cmd === "git") {
+        if (args.includes("--show-toplevel")) return cwd;
+        if (args.includes("get-url")) return first.expectedUrl;
+        if (args.includes("symbolic-ref")) return "main";
+        return "";
       }
-      case "ps": return "{}";
-      case "rm":
-        assert.equal(signal, undefined);
-        clones.delete(cwd);
-        return "{}";
-      default: throw Error("unexpected command");
+      switch (args[1]) {
+        case "status":
+          return JSON.stringify({
+            root: cwd,
+            base: "upstream/main",
+            backend: "test",
+            golden: {},
+            copy: [],
+            clone_root: cwd + "-pool",
+          });
+        case "list":
+          return JSON.stringify(clones.has(cwd) ? [clones.get(cwd)] : []);
+        case "new": {
+          assert.equal(signal, undefined);
+          if (cwd === first.root) {
+            start();
+            await release;
+          }
+          const name = args[args.indexOf("--name") + 1]!;
+          const clone = { id: name, name, path: join(cwd + "-pool", name), branch: args.at(-1)! };
+          clones.set(cwd, clone);
+          return JSON.stringify(clone);
+        }
+        case "ps":
+          return "{}";
+        case "rm":
+          assert.equal(signal, undefined);
+          clones.delete(cwd);
+          return "{}";
+        default:
+          throw Error("unexpected command");
+      }
+    };
+    const safe = new AbortController().signal;
+    const launch = { pathKey: "first", branch: "one", restore: false };
+    const pendingCreate = new CloveWorktrees(first, runner).create(
+      dir,
+      launch,
+      first,
+      controller.signal,
+    );
+    await started;
+    controller.abort();
+    const rejected = assert.rejects(pendingCreate, { name: "AbortError" });
+    const cleanup = CloveWorktrees.remove(
+      dir,
+      { pathKey: "first", path: null, resource: null },
+      safe,
+      runner,
+    );
+    try {
+      await new CloveWorktrees(second, runner).create(
+        dir,
+        { ...launch, pathKey: "second" },
+        second,
+        safe,
+      );
+      assert.equal(clones.has(first.root), false);
+    } finally {
+      finish();
     }
-  };
-  const safe = new AbortController().signal;
-  const launch = { pathKey: "first", branch: "one", restore: false };
-  const pendingCreate = new CloveWorktrees(first, runner).create(dir, launch, first, controller.signal);
-  await started;
-  controller.abort();
-  const rejected = assert.rejects(pendingCreate, { name: "AbortError" });
-  const cleanup = CloveWorktrees.remove(dir, { pathKey: "first", path: null, resource: null }, safe, runner);
-  try {
-    await new CloveWorktrees(second, runner).create(dir, { ...launch, pathKey: "second" }, second, safe);
-    assert.equal(clones.has(first.root), false);
-  } finally {
-    finish();
-  }
-  await rejected;
-  assert.deepEqual(await cleanup, { removed: true });
-  assert.deepEqual([...clones.keys()], [second.root]);
-});
+    await rejected;
+    assert.deepEqual(await cleanup, { removed: true });
+    assert.deepEqual([...clones.keys()], [second.root]);
+  },
+);
 
 test("golden refresh uses the selected checkout, coalesces requests and reports the outcome after the caller leaves", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "bb-golden-refresh-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cfg = config(root);
   const status = {
-    root, state: root, base: "upstream/main", backend: "btrfs",
+    root,
+    state: root,
+    base: "upstream/main",
+    backend: "btrfs",
     golden: { generation: 1, commit: "abc", created_at: 1, behind: 10 },
-    freshness: { refreshing: null as number | null, stale: true, reason: "10 commits behind upstream/main" },
+    freshness: {
+      refreshing: null as number | null,
+      stale: true,
+      reason: "10 commits behind upstream/main",
+    },
     trash: { entries: 0, bytes: 0, disk_low: false },
   };
   let copy: string[] | null = [];
@@ -379,7 +476,10 @@ test("golden refresh uses the selected checkout, coalesces requests and reports 
         assert.deepEqual(args, ["--json", "refresh"]);
         assert.equal(signal, undefined);
         calls++;
-        return new Promise<string>((resolve, fail) => { finish = resolve; reject = fail; });
+        return new Promise<string>((resolve, fail) => {
+          finish = resolve;
+          reject = fail;
+        });
       }
     }
     throw new Error("Unexpected command: " + cmd + " " + args.join(" "));
@@ -397,15 +497,22 @@ test("golden refresh uses the selected checkout, coalesces requests and reports 
   for (copy of [null, [".env"]]) await assert.rejects(start(), /Allow copied files/);
   assert.equal(calls, 0);
   copy = [];
-  const firstRelease = new Promise<void>((resolve) => { released = resolve; });
-  assert.deepEqual(await Promise.all([wt.refreshGolden(cfg, 1, controller.signal, retain), start()]), ["started", "running"]);
+  const firstRelease = new Promise<void>((resolve) => {
+    released = resolve;
+  });
+  assert.deepEqual(
+    await Promise.all([wt.refreshGolden(cfg, 1, controller.signal, retain), start()]),
+    ["started", "running"],
+  );
   controller.abort();
   assert.equal((await wt.dashboard(signal)).refreshJob, "running");
   assert.equal(calls, 1);
   reject(new Error("private command output"));
   await firstRelease;
   assert.equal((await wt.dashboard(signal)).refreshJob, "failed");
-  const secondRelease = new Promise<void>((resolve) => { released = resolve; });
+  const secondRelease = new Promise<void>((resolve) => {
+    released = resolve;
+  });
   assert.equal(await start(), "started");
   status.golden.generation = 2;
   finish(JSON.stringify(status.golden));

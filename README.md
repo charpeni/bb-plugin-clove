@@ -33,6 +33,7 @@ Run `clove doctor` and resolve any filesystem or mount issues it reports. Then r
    ```
 
    You can also install from GitHub with `bb plugin install https://github.com/charpeni/bb-plugin-clove`.
+
 3. Open **Settings → Plugins → Clove → Enabled projects**. Select the registered project, click **Add project**, and review its checkout machine, Git settings, and trust options. Use **Clove executable** if the BB machine service needs the CLI’s absolute path.
 4. Click **Enable project**. Choose **View checks and setup scripts** to read the doctor report and configured commands, then click **I acknowledge** to enable the checkout. This acknowledgment is required even when optional clone setup is off.
 5. Open **Clove** in BB’s navigation to confirm the image generation. Select **Clove** in the new-thread environment picker to create a clone.
@@ -45,14 +46,14 @@ Upgrades import previously enabled projects and their settings into this list. A
 
 BB reads the checkout path and repository identity from the selected project. Before creating a clone, the plugin requires a clean source checkout and fast-forwards it to the configured base. BB disables Git hooks for its Git and Clove commands. The optional Clove setup steps still run when enabled.
 
-| Setting | Behavior |
-| --- | --- |
-| Checkout machine | Leave blank to use the default registered checkout, or the sole checkout. Use an ID from `bb machine list` to select another registered machine. |
-| Git remote | Remote to fetch. Defaults to `origin`. Its URL must identify the repository registered with BB when the project has a Git URL. |
-| Source branch | Leave blank to use the branch in Clove’s base. An explicit branch pins the expected base to `<remote>/<branch>`. The source checkout must be on that local branch. |
-| Clove config file | Optional path on the machine, including `~/` paths. Leave blank for Clove’s normal config lookup. |
-| Clove executable | Optional path on the machine. Leave blank when `clove` is on the BB machine service’s PATH. |
-| Allow copied files | Off by default. Enable to use images with Clove’s configured local files, including ignored files. Review the copy list before enabling. |
+| Setting                                                   | Behavior                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout machine                                          | Leave blank to use the default registered checkout, or the sole checkout. Use an ID from `bb machine list` to select another registered machine.                                                                                                                     |
+| Git remote                                                | Remote to fetch. Defaults to `origin`. Its URL must identify the repository registered with BB when the project has a Git URL.                                                                                                                                       |
+| Source branch                                             | Leave blank to use the branch in Clove’s base. An explicit branch pins the expected base to `<remote>/<branch>`. The source checkout must be on that local branch.                                                                                                   |
+| Clove config file                                         | Optional path on the machine, including `~/` paths. Leave blank for Clove’s normal config lookup.                                                                                                                                                                    |
+| Clove executable                                          | Optional path on the machine. Leave blank when `clove` is on the BB machine service’s PATH.                                                                                                                                                                          |
+| Allow copied files                                        | Off by default. Enable to use images with Clove’s configured local files, including ignored files. Review the copy list before enabling.                                                                                                                             |
 | Run setup scripts on clone creation or restore (optional) | Off by default. Enable only for repositories and branches you trust. Creating or restoring a clone can run install scripts from that checkout or its dependencies. Review changes to setup scripts and dependency manifests before enabling this for a pull request. |
 
 The plugin was tested with Clove 0.1.37 and 0.1.46 and BB 0.50.1. Provider selection and per-project defaults depend on your BB version. The optional companion patch in `patches/` targets BB 0.50.1.
@@ -83,4 +84,6 @@ When upgrading from 0.2, select the original project, machine and Clove config f
 
 ## Development
 
-Run `npm test`, `npm run typecheck` and `bb plugin build .`. To load changes from an installed local checkout, run `bb plugin reload clove`.
+Install the development dependencies with `npm ci`. Run `npm run lint` for Oxlint and `npm run format` to apply Oxfmt. Use `npm run format:check` to check formatting without writing files.
+
+Run `npm run typecheck`, `npm test`, and `bb plugin build .` to verify the plugin. To load changes from an installed local checkout, run `bb plugin reload clove`.
