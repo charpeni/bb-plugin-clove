@@ -32,9 +32,17 @@ const cloneSchema = z.object({
 });
 type Clone = z.infer<typeof cloneSchema>;
 type Owned = { name: string; id: string; path: string };
-type Create = { pathKey: string; branch: string; restore: boolean; threadId?: string; projectId?: string };
+type Create = {
+  pathKey: string;
+  branch: string;
+  restore: boolean;
+  threadId?: string;
+  projectId?: string;
+};
 type Remove = {
-  pathKey: string; path: string | null; resource: Owned | null;
+  pathKey: string;
+  path: string | null;
+  resource: Owned | null;
   checkouts?: { projectId: string; root: string; executable: string }[];
 };
 const receiptSchema = z.object({
@@ -49,9 +57,13 @@ const receiptSchema = z.object({
 });
 type Receipt = z.infer<typeof receiptSchema>;
 const retryBranch = z.object({
-  projectId: z.string(), root: z.string(), configFile: z.string(), base: z.string(),
+  projectId: z.string(),
+  root: z.string(),
+  configFile: z.string(),
+  base: z.string(),
   clone: z.object({ name: z.string(), id: z.string() }),
-  branch: z.string(), commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  branch: z.string(),
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
 });
 const repoStatus = z.object({
   root: z.string(),
@@ -137,7 +149,11 @@ async function readReceipt(file: string) {
     throw error;
   }
 }
-async function writeRecord(file: string, value: Receipt | Location | z.infer<typeof retryBranch>, exclusive: boolean) {
+async function writeRecord(
+  file: string,
+  value: Receipt | Location | z.infer<typeof retryBranch>,
+  exclusive: boolean,
+) {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = file + "." + randomUUID();
   await writeFile(tmp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
@@ -240,10 +256,14 @@ export class CloveWorktrees {
     if (!installed) throw new Error("The configured executable did not report a Clove version.");
     try {
       const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-      const release = z.object({
-        current: z.string(), latest: z.object({ version: z.string().min(1) }),
-        available: z.boolean(), error: z.null().optional(),
-      }).parse(JSON.parse(await run("clove", ["--json", "upgrade", "--check"], cwd, checkSignal)));
+      const release = z
+        .object({
+          current: z.string(),
+          latest: z.object({ version: z.string().min(1) }),
+          available: z.boolean(),
+          error: z.null().optional(),
+        })
+        .parse(JSON.parse(await run("clove", ["--json", "upgrade", "--check"], cwd, checkSignal)));
       if (release.current === installed)
         return { installed, latest: release.latest.version, updateAvailable: release.available };
     } catch {
@@ -263,15 +283,23 @@ export class CloveWorktrees {
     if (image.status === "fulfilled" && image.value.root !== this.root)
       throw new Error("Clove reported a different source checkout.");
     const errors: string[] = [];
-    for (const [command, result] of [["doctor", checks], ["config", plan], ["status", image]] as const) {
+    for (const [command, result] of [
+      ["doctor", checks],
+      ["config", plan],
+      ["status", image],
+    ] as const) {
       if (result.status === "rejected")
-        errors.push(`Couldn’t read clove ${command}. Check the CLI path and run clove --json ${command} in the source checkout for details.`);
+        errors.push(
+          `Couldn’t read clove ${command}. Check the CLI path and run clove --json ${command} in the source checkout for details.`,
+        );
     }
     return {
       checks: checks.status === "fulfilled" ? checks.value : null,
       plan: plan.status === "fulfilled" ? plan.value : null,
       image: image.status === "fulfilled" ? image.value : null,
-      errors, runSetup: config.runSetup, allowCopiedFiles: config.allowCopiedFiles,
+      errors,
+      runSetup: config.runSetup,
+      allowCopiedFiles: config.allowCopiedFiles,
     };
   }
   async diskUsage(signal: AbortSignal) {
@@ -280,18 +308,27 @@ export class CloveWorktrees {
       raw = await this.clove(["du"], signal);
     } catch (error) {
       signal.throwIfAborted();
-      if (error instanceof Error && "stderr" in error && /unrecognized subcommand ['`]du['`]/i.test(String(error.stderr)))
+      if (
+        error instanceof Error &&
+        "stderr" in error &&
+        /unrecognized subcommand ['`]du['`]/i.test(String(error.stderr))
+      )
         return { supported: false as const };
-      throw new Error("Couldn’t measure project disk usage. Check clove --json du on the checkout machine.");
+      throw new Error(
+        "Couldn’t measure project disk usage. Check clove --json du on the checkout machine.",
+      );
     }
     const usage = repoUsage.parse(raw);
     if (usage.root !== this.root) throw new Error("Clove reported a different source checkout.");
     return { supported: true as const, usage };
   }
   private async processList(name: string, signal: AbortSignal) {
-    const groups = z.record(z.string(), processes).parse(await this.clove(["ps", "--", name], signal));
+    const groups = z
+      .record(z.string(), processes)
+      .parse(await this.clove(["ps", "--", name], signal));
     // Clove keys this result by resolved clone name. Refuse a mismatched resolution during cleanup.
-    if (Object.keys(groups).some((key) => key !== name)) throw new Error("Clove reported a different workspace.");
+    if (Object.keys(groups).some((key) => key !== name))
+      throw new Error("Clove reported a different workspace.");
     return Object.values(groups)[0] ?? [];
   }
   async processes(name: string, signal: AbortSignal) {
@@ -311,7 +348,8 @@ export class CloveWorktrees {
       throw error;
     });
     const refresh = refreshJobs.get(this.root);
-    const showRefresh = refresh && (refresh.state === "running" || refresh.generation === status.golden?.generation);
+    const showRefresh =
+      refresh && (refresh.state === "running" || refresh.generation === status.golden?.generation);
     return {
       status,
       ...(showRefresh && { refreshJob: refresh.state }),
@@ -350,8 +388,12 @@ export class CloveWorktrees {
     return branch;
   }
 
-  async refreshGolden(config: RepoConfig, generation: number, signal: AbortSignal,
-    retainWorker: () => { dispose(): Promise<void> }) {
+  async refreshGolden(
+    config: RepoConfig,
+    generation: number,
+    signal: AbortSignal,
+    retainWorker: () => { dispose(): Promise<void> },
+  ) {
     // Serialize admission only. Clove builds a new generation while clones can use the current one.
     return queue("refresh:" + this.root, async () => {
       signal.throwIfAborted();
@@ -360,24 +402,36 @@ export class CloveWorktrees {
       const status = imageStatus.parse(await this.clove(["status"], signal));
       if (status.root !== this.root) throw new Error("Clove reported a different source checkout.");
       if (status.refresh || status.freshness?.refreshing != null) return "running" as const;
-      if (!status.golden) throw new Error("Build the first golden image with clove init in the trusted checkout.");
+      if (!status.golden)
+        throw new Error("Build the first golden image with clove init in the trusted checkout.");
       if (status.golden.generation !== generation) return "changed" as const;
       await this.checkBase(config, status.base, signal);
       await this.checkCleanSource(signal);
       if (!config.allowCopiedFiles) {
         // status.copy describes the previous build. Check what the next one can copy.
-        const plan = z.object({ copy: z.array(z.string()).nullable() }).parse(await this.clove(["config"], signal));
+        const plan = z
+          .object({ copy: z.array(z.string()).nullable() })
+          .parse(await this.clove(["config"], signal));
         if (plan.copy?.length !== 0)
-          throw new Error("Set copy = [] in Clove’s config or enable Allow copied files for this project before refreshing.");
+          throw new Error(
+            "Set copy = [] in Clove’s config or enable Allow copied files for this project before refreshing.",
+          );
       }
       signal.throwIfAborted();
       const lease = retainWorker();
       refreshJobs.set(this.root, { state: "running", generation });
       // A closed dashboard must not interrupt a build. The worker lease covers the CLI's lifetime.
-      void this.clove(["refresh"], undefined).then(
-        () => { refreshJobs.delete(this.root); },
-        () => { refreshJobs.set(this.root, { state: "failed", generation }); },
-      ).finally(() => lease.dispose()).catch(() => {});
+      void this.clove(["refresh"], undefined)
+        .then(
+          () => {
+            refreshJobs.delete(this.root);
+          },
+          () => {
+            refreshJobs.set(this.root, { state: "failed", generation });
+          },
+        )
+        .finally(() => lease.dispose())
+        .catch(() => {});
       return "started" as const;
     });
   }
@@ -414,9 +468,7 @@ export class CloveWorktrees {
   }
   private async checkCleanSource(signal: AbortSignal) {
     if (await this.git(["status", "--porcelain"], signal))
-      throw new Error(
-        "The source checkout has local changes. Preserve them before continuing.",
-      );
+      throw new Error("The source checkout has local changes. Preserve them before continuing.");
   }
   private async updateSource(
     config: RepoConfig,
@@ -448,109 +500,134 @@ export class CloveWorktrees {
     if (!input.threadId || !input.projectId) return false;
     let record;
     try {
-      record = retryBranch.parse(JSON.parse(await readFile(retryPath(dir, input.threadId), "utf8")));
+      record = retryBranch.parse(
+        JSON.parse(await readFile(retryPath(dir, input.threadId), "utf8")),
+      );
     } catch (error) {
       if (missing(error, "ENOENT")) return false;
       throw error;
     }
-    if (record.projectId !== input.projectId || record.root !== this.root ||
-        record.configFile !== this.location.configFile || record.base !== base || record.branch !== input.branch)
+    if (
+      record.projectId !== input.projectId ||
+      record.root !== this.root ||
+      record.configFile !== this.location.configFile ||
+      record.base !== base ||
+      record.branch !== input.branch
+    )
       return false;
     const tip = await this.git(["rev-parse", "refs/heads/" + input.branch], signal);
     if (record.commit !== tip) return false;
-    return !(await this.clones(signal)).some((clone) => clone.id === record.clone.id || clone.name === record.clone.name);
+    return !(await this.clones(signal)).some(
+      (clone) => clone.id === record.clone.id || clone.name === record.clone.name,
+    );
   }
 
   create(dir: string, input: Create, config: RepoConfig, signal: AbortSignal) {
     const file = receiptPath(dir, input.pathKey);
-    return queue(file, () => queue("checkout:" + this.root, async () => {
-      signal.throwIfAborted();
-      const { base, branch, cloneRoot } = await this.inspectSource(config, signal, dir);
-      const existing = await readReceipt(file);
-      const receipt: Receipt = existing ?? {
-        threadId: input.threadId, projectId: input.projectId, location: this.location, base,
-        name: "bb-" + randomUUID(), branch: input.branch, clone: null,
-      };
-      const original = receipt.location ?? (await readLegacy(dir));
-      if (
-        !original ||
-        original.root !== this.root ||
-        original.configFile !== this.location.configFile ||
-        (receipt.base && receipt.base !== base)
-      )
-        throw new Error("The launch key belongs to a different or unverified Clove configuration.");
-      if ((receipt.threadId && receipt.threadId !== input.threadId) ||
-          (receipt.projectId && receipt.projectId !== input.projectId))
-        throw new Error("The launch key belongs to a different project or thread.");
-      if (receipt.setupFailure) throw new Error(receipt.setupFailure);
-      if (receipt.branch !== input.branch)
-        throw new Error("The launch key belongs to a different branch.");
-      let clone = existing ? (await this.clones(signal)).find((c) => c.name === receipt.name) : undefined;
-      if (receipt.clone) {
-        if (!clone || !sameClone(receipt.clone, clone))
-          throw new Error("The recorded Clove workspace has changed.");
-        return { clone: receipt.clone, base };
-      }
-      if (clone && config.runSetup && !clone.failed_steps)
-        throw new Error(`Setup could not be verified for ${clone.path}. Retry after cleanup.`);
-      if (!clone) {
-        await this.git(["check-ref-format", "--branch", input.branch], signal);
-        await this.updateSource(config, branch, base, signal);
-        const remoteNames = (await this.git(["remote"], signal)).split("\n").filter(Boolean);
-        const refs = await this.git(
-          [
-            "for-each-ref",
-            "--format=%(refname)",
-            "--",
-            "refs/heads/" + input.branch,
-            ...remoteNames.map((name) => `refs/remotes/${name}/${input.branch}`),
-          ],
-          signal,
-        );
-        const local = refs.split("\n").includes("refs/heads/" + input.branch);
-        if (input.restore && !local) throw new Error("The preserved branch is missing.");
-        if (!input.restore && refs && !(local && await this.canRetry(dir, input, base, signal)))
-          throw new Error("The suggested branch already exists; refusing to adopt it.");
-        if (!existing) await writeRecord(file, receipt, true);
+    return queue(file, () =>
+      queue("checkout:" + this.root, async () => {
         signal.throwIfAborted();
-        clone = cloneSchema.parse(
-          await this.clove(
+        const { base, branch, cloneRoot } = await this.inspectSource(config, signal, dir);
+        const existing = await readReceipt(file);
+        const receipt: Receipt = existing ?? {
+          threadId: input.threadId,
+          projectId: input.projectId,
+          location: this.location,
+          base,
+          name: "bb-" + randomUUID(),
+          branch: input.branch,
+          clone: null,
+        };
+        const original = receipt.location ?? (await readLegacy(dir));
+        if (
+          !original ||
+          original.root !== this.root ||
+          original.configFile !== this.location.configFile ||
+          (receipt.base && receipt.base !== base)
+        )
+          throw new Error(
+            "The launch key belongs to a different or unverified Clove configuration.",
+          );
+        if (
+          (receipt.threadId && receipt.threadId !== input.threadId) ||
+          (receipt.projectId && receipt.projectId !== input.projectId)
+        )
+          throw new Error("The launch key belongs to a different project or thread.");
+        if (receipt.setupFailure) throw new Error(receipt.setupFailure);
+        if (receipt.branch !== input.branch)
+          throw new Error("The launch key belongs to a different branch.");
+        let clone = existing
+          ? (await this.clones(signal)).find((c) => c.name === receipt.name)
+          : undefined;
+        if (receipt.clone) {
+          if (!clone || !sameClone(receipt.clone, clone))
+            throw new Error("The recorded Clove workspace has changed.");
+          return { clone: receipt.clone, base };
+        }
+        if (clone && config.runSetup && !clone.failed_steps)
+          throw new Error(`Setup could not be verified for ${clone.path}. Retry after cleanup.`);
+        if (!clone) {
+          await this.git(["check-ref-format", "--branch", input.branch], signal);
+          await this.updateSource(config, branch, base, signal);
+          const remoteNames = (await this.git(["remote"], signal)).split("\n").filter(Boolean);
+          const refs = await this.git(
             [
-              "new",
-              "--name",
-              receipt.name,
-              "--base",
-              base,
-              "--no-fetch",
-              ...(config.runSetup ? [] : ["--no-setup"]),
-              "--no-cd",
+              "for-each-ref",
+              "--format=%(refname)",
               "--",
-              input.branch,
+              "refs/heads/" + input.branch,
+              ...remoteNames.map((name) => `refs/remotes/${name}/${input.branch}`),
             ],
-            undefined,
-          ),
-        );
-      }
-      if (!inside(cloneRoot, clone.path))
-        throw new Error("Clove returned a path outside its clone directory.");
-      if (
-        !clone.id ||
-        clone.name !== receipt.name ||
-        clone.branch !== receipt.branch ||
-        clone.path === this.root
-      )
-        throw new Error("Clove returned an unexpected workspace.");
-      const owned = { name: clone.name, id: clone.id, path: clone.path };
-      const setupFailure = config.runSetup && clone.failed_steps?.length
-        ? `Clove setup failed in ${clone.path}: ${clone.failed_steps.join(", ")}` : undefined;
-      await writeRecord(file, { ...receipt, clone: owned, setupFailure }, false);
-      if (setupFailure) throw new Error(setupFailure);
-      if (input.threadId) await unlink(retryPath(dir, input.threadId)).catch((error) => {
-        if (!missing(error, "ENOENT")) throw error;
-      });
-      signal.throwIfAborted();
-      return { clone: owned, base };
-    }));
+            signal,
+          );
+          const local = refs.split("\n").includes("refs/heads/" + input.branch);
+          if (input.restore && !local) throw new Error("The preserved branch is missing.");
+          if (!input.restore && refs && !(local && (await this.canRetry(dir, input, base, signal))))
+            throw new Error("The suggested branch already exists; refusing to adopt it.");
+          if (!existing) await writeRecord(file, receipt, true);
+          signal.throwIfAborted();
+          clone = cloneSchema.parse(
+            await this.clove(
+              [
+                "new",
+                "--name",
+                receipt.name,
+                "--base",
+                base,
+                "--no-fetch",
+                ...(config.runSetup ? [] : ["--no-setup"]),
+                "--no-cd",
+                "--",
+                input.branch,
+              ],
+              undefined,
+            ),
+          );
+        }
+        if (!inside(cloneRoot, clone.path))
+          throw new Error("Clove returned a path outside its clone directory.");
+        if (
+          !clone.id ||
+          clone.name !== receipt.name ||
+          clone.branch !== receipt.branch ||
+          clone.path === this.root
+        )
+          throw new Error("Clove returned an unexpected workspace.");
+        const owned = { name: clone.name, id: clone.id, path: clone.path };
+        const setupFailure =
+          config.runSetup && clone.failed_steps?.length
+            ? `Clove setup failed in ${clone.path}: ${clone.failed_steps.join(", ")}`
+            : undefined;
+        await writeRecord(file, { ...receipt, clone: owned, setupFailure }, false);
+        if (setupFailure) throw new Error(setupFailure);
+        if (input.threadId)
+          await unlink(retryPath(dir, input.threadId)).catch((error) => {
+            if (!missing(error, "ENOENT")) throw error;
+          });
+        signal.throwIfAborted();
+        return { clone: owned, base };
+      }),
+    );
   }
   static remove(dir: string, input: Remove, signal: AbortSignal, runner?: Runner) {
     const file = receiptPath(dir, input.pathKey);
@@ -566,13 +643,24 @@ export class CloveWorktrees {
         throw new Error(
           "Open the original project’s Clove environment picker to associate its pre-upgrade ownership records.",
         );
-      const paths = new Set(input.checkouts?.filter((checkout) =>
-        checkout.root === origin.root && (!receipt.projectId || receipt.projectId === checkout.projectId)
-      ).map((checkout) => checkout.executable));
-      if (paths.size > 1) throw new Error("Several Clove executables match this checkout. Use the same executable for its projects before cleanup.");
+      const paths = new Set(
+        input.checkouts
+          ?.filter(
+            (checkout) =>
+              checkout.root === origin.root &&
+              (!receipt.projectId || receipt.projectId === checkout.projectId),
+          )
+          .map((checkout) => checkout.executable),
+      );
+      if (paths.size > 1)
+        throw new Error(
+          "Several Clove executables match this checkout. Use the same executable for its projects before cleanup.",
+        );
       const executable = paths.values().next().value ?? origin.executable;
       const worktrees = new CloveWorktrees({ ...origin, executable }, runner);
-      return queue("checkout:" + origin.root, () => worktrees.removeClone(dir, input, receipt, signal));
+      return queue("checkout:" + origin.root, () =>
+        worktrees.removeClone(dir, input, receipt, signal),
+      );
     });
   }
 
@@ -584,10 +672,16 @@ export class CloveWorktrees {
     );
     if (!clone) {
       const path = receipt.clone?.path ?? input.path;
-      if (path && await lstat(path).catch((error) => {
-        if (missing(error, "ENOENT")) return null;
-        throw error;
-      })) throw new Error("Clove does not list the workspace, but its path still exists. Verify the checkout and pool before cleanup.");
+      if (
+        path &&
+        (await lstat(path).catch((error) => {
+          if (missing(error, "ENOENT")) return null;
+          throw error;
+        }))
+      )
+        throw new Error(
+          "Clove does not list the workspace, but its path still exists. Verify the checkout and pool before cleanup.",
+        );
       return { removed: false };
     }
     if (
@@ -604,27 +698,48 @@ export class CloveWorktrees {
       if (!clone.id || pool.root !== this.root || !inside(pool.clone_root, clone.path))
         throw new Error("Cannot verify the interrupted launch in its original Clove pool.");
     }
-    const gitInClone = (args: string[]) => this.run("git", ["--no-optional-locks", ...args], clone.path, signal);
-    if (await gitInClone(["rev-parse", "--show-toplevel"]) !== clone.path)
-      throw new Error("The clone is not mounted at its recorded Git root. Check its mount before removal.");
+    const gitInClone = (args: string[]) =>
+      this.run("git", ["--no-optional-locks", ...args], clone.path, signal);
+    if ((await gitInClone(["rev-parse", "--show-toplevel"])) !== clone.path)
+      throw new Error(
+        "The clone is not mounted at its recorded Git root. Check its mount before removal.",
+      );
     if (await gitInClone(["status", "--porcelain", "--untracked-files=normal"]))
       throw new Error(
         `The Clove workspace at ${clone.path} has uncommitted changes. Preserve them before removal.`,
       );
     const users = await this.processList(clone.name, signal);
     if (users.length) {
-      const details = users.slice(0, 8).map(({ command, pid, ports }) =>
-        `${command} (PID ${pid}${ports.length ? ", ports " + ports.join(", ") : ""})`);
+      const details = users
+        .slice(0, 8)
+        .map(
+          ({ command, pid, ports }) =>
+            `${command} (PID ${pid}${ports.length ? ", ports " + ports.join(", ") : ""})`,
+        );
       if (users.length > details.length) details.push(`${users.length - details.length} more`);
-      throw new Error(`The Clove workspace is busy. Close these processes before removal: ${details.join("; ")}.`);
+      throw new Error(
+        `The Clove workspace is busy. Close these processes before removal: ${details.join("; ")}.`,
+      );
     }
     // BB passes no resource when cleaning up a launch that never completed.
     // Capture the actual checked-out commit while ownership is still verifiable.
-    if (!input.resource && clone.id && receipt.threadId && receipt.projectId && receipt.base &&
-        clone.branch === receipt.branch && await gitInClone(["symbolic-ref", "--short", "HEAD"]) === receipt.branch) {
+    if (
+      !input.resource &&
+      clone.id &&
+      receipt.threadId &&
+      receipt.projectId &&
+      receipt.base &&
+      clone.branch === receipt.branch &&
+      (await gitInClone(["symbolic-ref", "--short", "HEAD"])) === receipt.branch
+    ) {
       const record = retryBranch.parse({
-        projectId: receipt.projectId, root: this.root, configFile: this.location.configFile, base: receipt.base,
-        branch: receipt.branch, commit: await gitInClone(["rev-parse", "HEAD"]), clone: { name: clone.name, id: clone.id },
+        projectId: receipt.projectId,
+        root: this.root,
+        configFile: this.location.configFile,
+        base: receipt.base,
+        branch: receipt.branch,
+        commit: await gitInClone(["rev-parse", "HEAD"]),
+        clone: { name: clone.name, id: clone.id },
       });
       await writeRecord(retryPath(dir, receipt.threadId), record, false);
     }

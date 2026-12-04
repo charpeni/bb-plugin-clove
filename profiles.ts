@@ -32,29 +32,51 @@ export async function projectProfiles(bb: BbPluginApi) {
     db.transaction(() => {
       if (!db.prepare("INSERT OR IGNORE INTO profile_import VALUES (1)").run().changes) return;
       if (!values.project) return;
-      const activation = db.prepare<[], { project_id: string | null; pending_token: string | null }>(
-        "SELECT project_id, pending_token FROM primary_activation",
-      ).get();
-      const trust = db.prepare<[], { project_id: string | null }>("SELECT project_id FROM primary_trust").get();
-      const enabled = !activation || (activation.project_id === values.project && activation.pending_token === null);
+      const activation = db
+        .prepare<[], { project_id: string | null; pending_token: string | null }>(
+          "SELECT project_id, pending_token FROM primary_activation",
+        )
+        .get();
+      const trust = db
+        .prepare<[], { project_id: string | null }>("SELECT project_id FROM primary_trust")
+        .get();
+      const enabled =
+        !activation ||
+        (activation.project_id === values.project && activation.pending_token === null);
       const trusted = !trust || trust.project_id === values.project;
-      const options = projectOptions.parse({ ...values, runSetup: trusted && values.runSetup,
-        allowCopiedFiles: trusted && values.allowCopiedFiles });
+      const options = projectOptions.parse({
+        ...values,
+        runSetup: trusted && values.runSetup,
+        allowCopiedFiles: trusted && values.allowCopiedFiles,
+      });
       // If the same project had an independent profile, its settings already took precedence.
-      db.prepare("INSERT OR IGNORE INTO project_profiles (id, revision, options, enabled) VALUES (?, ?, ?, ?)")
-        .run(values.project, randomUUID(), JSON.stringify(options), Number(enabled));
+      db.prepare(
+        "INSERT OR IGNORE INTO project_profiles (id, revision, options, enabled) VALUES (?, ?, ?, ?)",
+      ).run(values.project, randomUUID(), JSON.stringify(options), Number(enabled));
     })();
     // Finish removing the native form once the first factory has committed and BB can serve the SDK request.
-    bb.background.service("finish-settings-import", { start() {
-      void bb.sdk.plugins.reload({ pluginId: bb.pluginId }).catch((error) => bb.log.warn(String(error)));
-    } });
+    bb.background.service("finish-settings-import", {
+      start() {
+        void bb.sdk.plugins
+          .reload({ pluginId: bb.pluginId })
+          .catch((error) => bb.log.warn(String(error)));
+      },
+    });
   }
 
   function decode(row: Row) {
-    return { id: row.id, revision: row.revision, options: projectOptions.parse(JSON.parse(row.options)), enabled: !!row.enabled };
+    return {
+      id: row.id,
+      revision: row.revision,
+      options: projectOptions.parse(JSON.parse(row.options)),
+      enabled: !!row.enabled,
+    };
   }
   function checkWrite(changes: number) {
-    if (!changes) throw new Error("This project’s settings changed. Reopen the project in Clove settings and try again.");
+    if (!changes)
+      throw new Error(
+        "This project’s settings changed. Reopen the project in Clove settings and try again.",
+      );
   }
   function get(id: string) {
     const row = db.prepare<[string], Row>("SELECT * FROM project_profiles WHERE id = ?").get(id);
@@ -65,22 +87,36 @@ export async function projectProfiles(bb: BbPluginApi) {
     list() {
       return db.prepare<[], Row>("SELECT * FROM project_profiles ORDER BY id").all().map(decode);
     },
-    save: db.transaction((id: string, revision: string | null, options: ProjectOptions, acknowledged: boolean) => {
-      const previous = get(id);
-      if ((previous?.revision ?? null) !== revision) checkWrite(0);
-      if (!previous?.enabled && !acknowledged) throw new Error("Acknowledge the install-script warning before enabling this project.");
-      const next = randomUUID();
-      if (!previous) {
-        db.prepare("INSERT INTO project_profiles (id, revision, options, enabled) VALUES (?, ?, ?, 1)")
-          .run(id, next, JSON.stringify(options));
-      } else {
-        checkWrite(db.prepare("UPDATE project_profiles SET revision = ?, options = ?, enabled = 1 WHERE id = ? AND revision = ?")
-          .run(next, JSON.stringify(options), id, revision).changes);
-      }
-    }),
+    save: db.transaction(
+      (id: string, revision: string | null, options: ProjectOptions, acknowledged: boolean) => {
+        const previous = get(id);
+        if ((previous?.revision ?? null) !== revision) checkWrite(0);
+        if (!previous?.enabled && !acknowledged)
+          throw new Error("Acknowledge the install-script warning before enabling this project.");
+        const next = randomUUID();
+        if (!previous) {
+          db.prepare(
+            "INSERT INTO project_profiles (id, revision, options, enabled) VALUES (?, ?, ?, 1)",
+          ).run(id, next, JSON.stringify(options));
+        } else {
+          checkWrite(
+            db
+              .prepare(
+                "UPDATE project_profiles SET revision = ?, options = ?, enabled = 1 WHERE id = ? AND revision = ?",
+              )
+              .run(next, JSON.stringify(options), id, revision).changes,
+          );
+        }
+      },
+    ),
     disable(id: string, revision: string) {
-      checkWrite(db.prepare("UPDATE project_profiles SET enabled = 0, revision = ? WHERE id = ? AND revision = ? AND enabled = 1")
-        .run(randomUUID(), id, revision).changes);
+      checkWrite(
+        db
+          .prepare(
+            "UPDATE project_profiles SET enabled = 0, revision = ? WHERE id = ? AND revision = ? AND enabled = 1",
+          )
+          .run(randomUUID(), id, revision).changes,
+      );
     },
   };
 }
